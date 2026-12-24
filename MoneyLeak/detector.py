@@ -56,33 +56,71 @@ def analyze_transactions(df: pd.DataFrame) -> dict[str, Any]:
     price_increases = []
     small_repeats = []
 
+    
+    # Detect recurring payment candidates using consistent intervals.
+    everyday_purchase_keywords = (
+        "COFFEE", "GROCERY", "MART", "SUPERMARKET",
+        "RESTAURANT", "CAFE", "FOOD", "BAKERY",
+        "FUEL", "PETROL", "MARKET"
+    )
+
+    frequency_rules = [
+        ("Weekly", 6, 8, 4.33),
+        ("Monthly", 25, 35, 1.0),
+        ("Quarterly", 85, 100, 1 / 3),
+        ("Yearly", 350, 380, 1 / 12),
+    ]
+
     for merchant, group in groups.items():
-        if len(group) < 3:
+        # Avoid classifying common everyday purchases as subscriptions.
+        if any(word in merchant for word in everyday_purchase_keywords):
             continue
 
-        dates = group["date"].sort_values().drop_duplicates()
+        dates = (
+            group["date"]
+            .sort_values()
+            .drop_duplicates()
+        )
+
+        # Require at least four separate payment dates.
+        if len(dates) < 4:
+            continue
+
         gaps = dates.diff().dropna().dt.days.tolist()
-        if not gaps:
+
+        if len(gaps) < 3:
             continue
 
-        avg_gap = median(gaps)
-        # Broad windows tolerate weekends and billing-date shifts.
-        if 25 <= avg_gap <= 35:
-            frequency = "Monthly"
-            monthly_factor = 1.0
-        elif 6 <= avg_gap <= 8:
-            frequency = "Weekly"
-            monthly_factor = 4.33
-        elif 85 <= avg_gap <= 100:
-            frequency = "Quarterly"
-            monthly_factor = 1 / 3
-        elif 350 <= avg_gap <= 380:
-            frequency = "Yearly"
-            monthly_factor = 1 / 12
-        else:
+        # Every interval must fit the same frequency range.
+        matched_rule = next(
+            (
+                rule for rule in frequency_rules
+                if all(rule[1] <= gap <= rule[2] for gap in gaps)
+            ),
+            None
+        )
+
+        if matched_rule is None:
             continue
+
+        frequency, min_gap, max_gap, monthly_factor = matched_rule
 
         amounts = group["amount"].astype(float).tolist()
+
+        # Check that earlier payment amounts are reasonably consistent.
+        baseline_amounts = amounts[:-1]
+        baseline = float(median(baseline_amounts))
+
+        if baseline <= 0:
+            continue
+
+        variation = (
+            max(baseline_amounts) - min(baseline_amounts)
+        ) / baseline
+
+        if variation > 0.25:
+            continue
+
         typical = float(median(amounts))
         latest = float(group.iloc[-1]["amount"])
         monthly_estimate = latest * monthly_factor
@@ -96,22 +134,42 @@ def analyze_transactions(df: pd.DataFrame) -> dict[str, Any]:
             "monthly_estimate": round(monthly_estimate, 2),
             "first_seen": group["date"].min().strftime("%d %b %Y"),
             "last_seen": group["date"].max().strftime("%d %b %Y"),
-            "confidence": "Higher" if len(group) >= 4 and max(gaps) - min(gaps) <= 10 else "Possible",
+            "confidence": (
+                "Higher"
+                if len(gaps) >= 4 and max(gaps) - min(gaps) <= 5
+                else "Possible"
+            ),
         }
+
         recurring.append(item)
 
-        # Flag only if latest amount is at least 10% above the earlier median.
-        earlier = amounts[:-1]
-        if earlier:
-            baseline = float(median(earlier))
-            if baseline > 0 and latest >= baseline * 1.10 and latest - baseline >= 5:
-                price_increases.append({
-                    "merchant": merchant.title(),
-                    "previous_amount": round(baseline, 2),
-                    "latest_amount": round(latest, 2),
-                    "increase": round(latest - baseline, 2),
-                    "increase_percent": round((latest - baseline) / baseline * 100, 1),
-                })
+        
+    # Detect possible price increases independently of recurring detection.
+    for merchant, group in groups.items():
+        if len(group) < 3:
+            continue
+
+        amounts = group["amount"].astype(float).tolist()
+
+        earlier_amounts = amounts[:-1]
+        baseline = float(median(earlier_amounts))
+        latest = float(amounts[-1])
+
+        if baseline <= 0:
+            continue
+
+        if latest >= baseline * 1.10 and latest - baseline >= 5:
+            price_increases.append({
+                "merchant": merchant.title(),
+                "previous_amount": round(baseline, 2),
+                "latest_amount": round(latest, 2),
+                "increase": round(latest - baseline, 2),
+                "increase_percent": round(
+                    (latest - baseline) / baseline * 100, 1
+                ),
+            })
+
+
 
     # Repeated small expenses: same normalized merchant, 2+ transactions,
     # each <= ₹200; not necessarily subscriptions.
