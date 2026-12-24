@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="MoneyLeak helps identify recurring expenses and hidden spending patterns." />
+  <title>MoneyLeak | Find the money you don't notice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/"><span class="brand-mark">M</span><span>money<span class="brand-light">leak</span></span></a>
+      <div class="side-label">WORKSPACE</div>
+      <a class="nav active" href="#"><span>▦</span> Overview</a>
+      <a class="nav" href="#recurring"><span>↻</span> Recurring payments</a>
+      <a class="nav" href="#patterns"><span>⌁</span> Spending patterns</a>
+      <div class="sidebar-note">
+        <div class="note-icon">✦</div>
+        <strong>Your money, in focus.</strong>
+        <p>Spot patterns hiding in everyday transactions.</p>
+      </div>
+      <div class="side-footer">MONEYLEAK · PERSONAL FINANCE INSIGHTS</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><div class="eyebrow">PERSONAL FINANCE INTELLIGENCE</div><h1>Overview</h1></div>
+        <div class="top-actions"><span class="privacy"><i></i> Local demo · data stays on this app</span><button class="btn btn-dark" id="demoBtn">Load demo data</button></div>
+      </header>
+
+      <section class="welcome">
+        <div><div class="eyebrow light">YOUR SPENDING, DECODED</div><h2>Find the money<br/>you don't notice.</h2>
+          <p>MoneyLeak scans transaction patterns to surface recurring payments, possible price increases and small repeated expenses.</p>
+        </div>
+        <div class="welcome-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="coin">₹</div><span class="spark s1">✦</span><span class="spark s2">✧</span></div>
+      </section>
+
+      <section class="upload-row">
+        <div><h3>Analyze your transactions</h3><p>Upload a CSV bank export to discover patterns. Use the sample file to explore safely.</p></div>
+        <form id="uploadForm" class="upload-form">
+          <input type="file" id="csvFile" accept=".csv,text/csv" required />
+          <button class="btn btn-green" type="submit">Upload & analyze <span>↗</span></button>
+        </form>
+      </section>
+      <div id="status" class="status" role="status"></div>
+
+      <section class="metrics">
+        <article class="metric"><div class="metric-label">EST. MONTHLY RECURRING</div><div class="metric-value" id="monthlyTotal">₹0</div><div class="metric-foot">Estimated from detected patterns</div><span class="metric-icon green-icon">↻</span></article>
+        <article class="metric"><div class="metric-label">POTENTIAL YEARLY TOTAL</div><div class="metric-value" id="annualTotal">₹0</div><div class="metric-foot">If current pattern continues</div><span class="metric-icon purple-icon">⌁</span></article>
+        <article class="metric"><div class="metric-label">RECURRING CANDIDATES</div><div class="metric-value" id="recurringCount">0</div><div class="metric-foot">Patterns need your confirmation</div><span class="metric-icon orange-icon">◎</span></article>
+        <article class="metric"><div class="metric-label">TRANSACTIONS ANALYZED</div><div class="metric-value" id="transactionCount">0</div><div class="metric-foot">Positive outgoing amounts</div><span class="metric-icon blue-icon">▤</span></article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel" id="recurring">
+          <div class="panel-head"><div><div class="eyebrow">REPEAT PATTERNS</div><h3>Recurring payment candidates</h3></div><span class="pill" id="recurringPill">0 found</span></div>
+          <div class="table-wrap"><table><thead><tr><th>MERCHANT</th><th>FREQUENCY</th><th>LATEST</th><th>MONTHLY EST.</th><th>CONFIDENCE</th></tr></thead><tbody id="recurringBody"><tr><td colspan="5" class="empty">Upload transactions or load demo data to begin.</td></tr></tbody></table></div>
+          <p class="fine-print">Detection is heuristic. A repeated payment is not necessarily a subscription.</p>
+        </article>
+        <article class="panel increase-panel">
+          <div class="panel-head"><div><div class="eyebrow">PRICE WATCH</div><h3>Possible price increases</h3></div><span class="panel-icon">↗</span></div>
+          <div id="increaseList" class="insight-list"><div class="empty">No patterns to show yet.</div></div>
+        </article>
+      </section>
+
+      <section class="content-grid lower-grid" id="patterns">
+        <article class="panel">
+          <div class="panel-head"><div><div class="eyebrow">SMALL BUT REPEATED</div><h3>Repeated small expenses</h3></div></div>
+          <div id="smallList" class="small-list"><div class="empty">Upload transactions to find repeated small expenses.</div></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><div class="eyebrow">HOW IT WORKS</div><h3>Understand the findings</h3></div></div>
+          <div class="how-item"><span class="how-number">01</span><div><strong>Pattern matching</strong><p>Similar merchant descriptions are grouped to find repeated activity.</p></div></div>
+          <div class="how-item"><span class="how-number">02</span><div><strong>Timing analysis</strong><p>Payment intervals are checked against weekly, monthly, quarterly and yearly windows.</p></div></div>
+          <div class="how-item"><span class="how-number">03</span><div><strong>Change detection</strong><p>Recent amounts are compared with earlier payments to flag possible increases.</p></div></div>
+        </article>
+      </section>
+      <footer>MoneyLeak · Built to make everyday spending patterns easier to understand. <span>Not financial advice.</span></footer>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

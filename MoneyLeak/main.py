@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+
+import pandas as pd
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.requests import Request
+
+from database import get_transactions, get_upload_history, init_db, replace_transactions
+from detector import analyze_transactions
+
+BASE_DIR = Path(__file__).resolve().parent
+
+app = FastAPI(
+    title="MoneyLeak API",
+    description="Find potentially recurring expenses and hidden spending patterns.",
+    version="1.0.0",
+)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
+
+
+def normalize_csv(df: pd.DataFrame) -> pd.DataFrame:
+    """Accept common bank-export column names and normalize to date/description/amount."""
+    aliases = {
+        "date": ["date", "transaction date", "txn date", "value date"],
+        "description": ["description", "narration", "details", "merchant", "name", "particulars"],
+        "amount": ["amount", "debit", "withdrawal", "withdrawal amount", "transaction amount"],
+    }
+    normalized = {str(col).strip().lower(): col for col in df.columns}
+    selected = {}
+    for target, options in aliases.items():
+        for option in options:
+            if option in normalized:
+                selected[target] = normalized[option]
+                break
+
+    if not all(key in selected for key in ("date", "description", "amount")):
+        raise ValueError(
+            "CSV must contain date, description/narration, and amount/debit columns."
+        )
+
+    result = df[[selected["date"], selected["description"], selected["amount"]]].copy()
+    result.columns = ["date", "description", "amount"]
+    result["date"] = pd.to_datetime(
+    result["date"],
+    errors="coerce",
+    format="mixed",
+    dayfirst=False
+)
+    result["description"] = result["description"].fillna("").astype(str).str.strip()
+    result["amount"] = (
+        result["amount"].astype(str).str.replace(",", "", regex=False)
+        .str.replace("₹", "", regex=False).str.strip()
+    )
+    result["amount"] = pd.to_numeric(result["amount"], errors="coerce")
+    result = result.dropna(subset=["date", "amount"])
+    result = result[(result["description"] != "") & (result["amount"] > 0)]
+    if result.empty:
+        raise ValueError("No valid outgoing transactions found. Amounts must be positive.")
+    return result
+
+
+@app.post("/api/upload")
+async def upload_csv(file: UploadFile = File(...)):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Please upload a .csv file.")
+    raw = await file.read()
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File is too large. Maximum size is 5 MB.")
+    try:
+       df = pd.read_csv(BytesIO(raw))
+
+       print("RAW CSV ROW COUNT:", len(df))
+       print("CLEAN CSV ROW COUNT:", len(normalize_csv(df)))
+
+       clean = normalize_csv(df)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    rows = [
+        (row.date.strftime("%Y-%m-%d"), str(row.description), float(row.amount), file.filename)
+        for row in clean.itertuples(index=False)
+    ]
+    replace_transactions(rows, file.filename)
+    return {"message": "Transactions imported successfully.", "imported": len(rows)}
+
+
+@app.post("/api/demo")
+def load_demo():
+    demo_path = BASE_DIR / "sample_transactions.csv"
+    df = pd.read_csv(demo_path)
+    clean = normalize_csv(df)
+    rows = [
+        (row.date.strftime("%Y-%m-%d"), str(row.description), float(row.amount), "sample_transactions.csv")
+        for row in clean.itertuples(index=False)
+    ]
+    replace_transactions(rows, "sample_transactions.csv")
+    return {"message": "Demo data loaded.", "imported": len(rows)}
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    records = get_transactions()
+    if not records:
+        return analyze_transactions(pd.DataFrame(columns=["date", "description", "amount"]))
+    return analyze_transactions(pd.DataFrame(records))
+
+
+@app.get("/api/history")
+def history():
+    return get_upload_history()
+
+
+@app.delete("/api/transactions")
+def clear_transactions():
+    replace_transactions([], "Cleared dataset")
+    return {"message": "Transaction data cleared."}
