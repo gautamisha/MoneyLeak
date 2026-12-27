@@ -83,8 +83,14 @@ document.getElementById("uploadForm").addEventListener("submit", async event => 
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || "Upload failed.");
     await refreshDashboard();
-    showStatus(`Successfully imported ${result.imported} transactions.`);
-  } catch (error) {
+    let message = `Successfully imported ${result.imported} transactions.`;
+
+    if (result.duplicates_removed > 0) {
+    message += ` ${result.duplicates_removed} duplicate transaction(s) removed.`;
+}
+
+    showStatus(message);
+    } catch (error) {
     showStatus(error.message, true);
   }
 });

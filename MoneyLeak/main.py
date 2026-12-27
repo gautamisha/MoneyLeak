@@ -34,70 +34,172 @@ def home(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})
 
 
+
 def normalize_csv(df: pd.DataFrame) -> pd.DataFrame:
-    """Accept common bank-export column names and normalize to date/description/amount."""
+    """Validate and normalize bank-export CSV transactions."""
+
+    if df.empty:
+        raise ValueError("The uploaded CSV file is empty.")
+
     aliases = {
         "date": ["date", "transaction date", "txn date", "value date"],
-        "description": ["description", "narration", "details", "merchant", "name", "particulars"],
-        "amount": ["amount", "debit", "withdrawal", "withdrawal amount", "transaction amount"],
+        "description": [
+            "description", "narration", "details",
+            "merchant", "name", "particulars"
+        ],
+        "amount": [
+            "amount", "debit", "withdrawal",
+            "withdrawal amount", "transaction amount"
+        ],
     }
-    normalized = {str(col).strip().lower(): col for col in df.columns}
+
+    normalized = {
+        str(col).strip().lower(): col
+        for col in df.columns
+    }
+
     selected = {}
+
     for target, options in aliases.items():
         for option in options:
             if option in normalized:
                 selected[target] = normalized[option]
                 break
 
-    if not all(key in selected for key in ("date", "description", "amount")):
+    missing = [
+        key for key in ("date", "description", "amount")
+        if key not in selected
+    ]
+
+    if missing:
         raise ValueError(
-            "CSV must contain date, description/narration, and amount/debit columns."
+            "Missing required columns: " + ", ".join(missing)
+            + ". Required fields are date, description and amount."
         )
 
-    result = df[[selected["date"], selected["description"], selected["amount"]]].copy()
+    result = df[
+        [selected["date"], selected["description"], selected["amount"]]
+    ].copy()
+
     result.columns = ["date", "description", "amount"]
+
+    # Validate dates.
     result["date"] = pd.to_datetime(
-    result["date"],
-    errors="coerce",
-    format="mixed",
-    dayfirst=False
-)
-    result["description"] = result["description"].fillna("").astype(str).str.strip()
-    result["amount"] = (
-        result["amount"].astype(str).str.replace(",", "", regex=False)
-        .str.replace("₹", "", regex=False).str.strip()
+        result["date"],
+        errors="coerce",
+        format="mixed",
+        dayfirst=False
     )
-    result["amount"] = pd.to_numeric(result["amount"], errors="coerce")
-    result = result.dropna(subset=["date", "amount"])
-    result = result[(result["description"] != "") & (result["amount"] > 0)]
+
+    # Clean descriptions.
+    result["description"] = (
+        result["description"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+    )
+
+    # Clean currency values.
+    result["amount"] = (
+        result["amount"]
+        .astype(str)
+        .str.replace(",", "", regex=False)
+        .str.replace("₹", "", regex=False)
+        .str.strip()
+    )
+
+    result["amount"] = pd.to_numeric(
+        result["amount"],
+        errors="coerce"
+    )
+
+    # Reject rows containing invalid required values.
+    invalid_rows = (
+        result["date"].isna()
+        | result["amount"].isna()
+        | (result["description"] == "")
+    )
+
+    if invalid_rows.any():
+        raise ValueError(
+            f"CSV contains {int(invalid_rows.sum())} invalid transaction "
+            "row(s). Check dates, descriptions and amounts."
+        )
+
+    # Keep outgoing expenses only.
+    result = result[result["amount"] > 0].copy()
+
     if result.empty:
-        raise ValueError("No valid outgoing transactions found. Amounts must be positive.")
+        raise ValueError(
+            "No valid outgoing transactions found. Amounts must be positive."
+        )
+
+    # Remove exact duplicate transactions.
+    result = result.reset_index(drop=True)
+
     return result
+
 
 
 @app.post("/api/upload")
 async def upload_csv(file: UploadFile = File(...)):
     if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Please upload a .csv file.")
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a .csv file."
+        )
+
     raw = await file.read()
+
     if len(raw) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File is too large. Maximum size is 5 MB.")
+        raise HTTPException(
+            status_code=413,
+            detail="File is too large. Maximum size is 5 MB."
+        )
+
     try:
-       df = pd.read_csv(BytesIO(raw))
+        df = pd.read_csv(BytesIO(raw))
 
-       print("RAW CSV ROW COUNT:", len(df))
-       print("CLEAN CSV ROW COUNT:", len(normalize_csv(df)))
+        clean = normalize_csv(df)
 
-       clean = normalize_csv(df)
+        before_deduplication = len(clean)
+
+        clean = clean.drop_duplicates(
+            subset=["date", "description", "amount"]
+        ).reset_index(drop=True)
+
+        imported_count = len(clean)
+        duplicates_removed = before_deduplication - imported_count
+
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
 
     rows = [
-        (row.date.strftime("%Y-%m-%d"), str(row.description), float(row.amount), file.filename)
+        (
+            row.date.strftime("%Y-%m-%d"),
+            str(row.description),
+            float(row.amount),
+            file.filename
+        )
         for row in clean.itertuples(index=False)
     ]
+
     replace_transactions(rows, file.filename)
-    return {"message": "Transactions imported successfully.", "imported": len(rows)}
+
+    message = f"Successfully imported {imported_count} transactions."
+
+    if duplicates_removed > 0:
+        message += f" {duplicates_removed} duplicate transaction(s) removed."
+
+    return {
+        "message": message,
+        "imported": imported_count,
+        "duplicates_removed": duplicates_removed
+    }
+
 
 
 @app.post("/api/demo")
