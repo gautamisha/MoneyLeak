@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
@@ -232,3 +232,25 @@ def history():
 def clear_transactions():
     replace_transactions([], "Cleared dataset")
     return {"message": "Transaction data cleared."}
+
+@app.get("/api/export")
+def export_transactions():
+    records = get_transactions()
+
+    if not records:
+        raise HTTPException(
+            status_code=404,
+            detail="No transactions available to export."
+        )
+
+    df = pd.DataFrame(records)
+
+    csv_data = df.to_csv(index=False)
+
+    return StreamingResponse(
+        iter([csv_data]),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": 'attachment; filename="money_leak_transactions.csv"'
+        }
+    )
